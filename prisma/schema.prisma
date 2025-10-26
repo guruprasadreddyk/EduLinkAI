@@ -1,0 +1,404 @@
+// EduLinkAI Database Schema
+// AI-Powered Alumni-Student Networking & Mentorship Platform
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// User Management
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  image         String?
+  role          UserRole  @default(STUDENT)
+  isVerified    Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  // Profile Information
+  profile       Profile?
+  
+  // Authentication
+  accounts      Account[]
+  sessions      Session[]
+  
+  // Mentorship Relations
+  mentorships   Mentorship[] @relation("MentorUser")
+  menteeships   Mentorship[] @relation("MenteeUser")
+  
+  // Chat Relations
+  sentMessages     Message[] @relation("MessageSender")
+  receivedMessages Message[] @relation("MessageReceiver")
+  chatParticipants ChatParticipant[]
+  
+  // Referral Relations
+  postedReferrals    Referral[] @relation("ReferralPoster")
+  requestedReferrals ReferralRequest[]
+  
+  // Gamification
+  points        UserPoints?
+  achievements  UserAchievement[]
+  
+  // Admin Relations
+  verificationRequests VerificationRequest[]
+
+  @@map("users")
+}
+
+model Profile {
+  id          String   @id @default(cuid())
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  bio         String?
+  company     String?
+  position    String?
+  location    String?
+  website     String?
+  linkedin    String?
+  github      String?
+  
+  skills      String? // JSON string of skills array
+  interests   String? // JSON string of interests array
+  
+  graduationYear Int?
+  degree         String?
+  university     String?
+  
+  // Availability for mentorship
+  isAvailableForMentorship Boolean @default(false)
+  mentorshipCapacity       Int     @default(0)
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("profiles")
+}
+
+// Authentication Models (NextAuth)
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verificationtokens")
+}
+
+// Mentorship System
+model Mentorship {
+  id          String           @id @default(cuid())
+  mentorId    String
+  menteeId    String
+  status      MentorshipStatus @default(PENDING)
+  
+  mentor      User @relation("MentorUser", fields: [mentorId], references: [id])
+  mentee      User @relation("MenteeUser", fields: [menteeId], references: [id])
+  
+  // Session tracking
+  sessions    MentorshipSession[]
+  
+  // AI matching data
+  matchScore  Float?
+  matchReason String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@unique([mentorId, menteeId])
+  @@map("mentorships")
+}
+
+model MentorshipSession {
+  id            String     @id @default(cuid())
+  mentorshipId  String
+  mentorship    Mentorship @relation(fields: [mentorshipId], references: [id], onDelete: Cascade)
+  
+  title         String
+  description   String?
+  scheduledAt   DateTime
+  duration      Int        // Duration in minutes
+  status        SessionStatus @default(SCHEDULED)
+  
+  // Meeting details
+  meetingLink   String?
+  notes         String?
+  
+  // Feedback
+  mentorFeedback  String?
+  menteeFeedback  String?
+  mentorRating    Int?       // 1-5 rating
+  menteeRating    Int?       // 1-5 rating
+  
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("mentorship_sessions")
+}
+
+// Chat System
+model Chat {
+  id           String            @id @default(cuid())
+  type         ChatType          @default(DIRECT)
+  name         String?
+  
+  participants ChatParticipant[]
+  messages     Message[]
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("chats")
+}
+
+model ChatParticipant {
+  id       String @id @default(cuid())
+  chatId   String
+  userId   String
+  
+  chat     Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user     User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  joinedAt DateTime @default(now())
+  lastReadAt DateTime?
+  
+  @@unique([chatId, userId])
+  @@map("chat_participants")
+}
+
+model Message {
+  id         String      @id @default(cuid())
+  chatId     String
+  senderId   String
+  receiverId String?     // For direct messages
+  
+  content    String
+  type       MessageType @default(TEXT)
+  
+  chat       Chat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sender     User @relation("MessageSender", fields: [senderId], references: [id])
+  receiver   User? @relation("MessageReceiver", fields: [receiverId], references: [id])
+  
+  isRead     Boolean @default(false)
+  createdAt  DateTime @default(now())
+
+  @@map("messages")
+}
+
+// Referral System
+model Referral {
+  id          String    @id @default(cuid())
+  posterId    String
+  poster      User      @relation("ReferralPoster", fields: [posterId], references: [id])
+  
+  title       String
+  company     String
+  description String
+  location    String?
+  jobType     JobType   @default(FULL_TIME)
+  experience  String?
+  skills      String?  // JSON string of required skills
+  
+  isActive    Boolean   @default(true)
+  expiresAt   DateTime?
+  
+  requests    ReferralRequest[]
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("referrals")
+}
+
+model ReferralRequest {
+  id          String        @id @default(cuid())
+  referralId  String
+  requesterId String
+  
+  referral    Referral @relation(fields: [referralId], references: [id], onDelete: Cascade)
+  requester   User     @relation(fields: [requesterId], references: [id])
+  
+  message     String?   // Why they want the referral
+  status      ReferralStatus @default(PENDING)
+  
+  // Alumni response
+  response    String?
+  respondedAt DateTime?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  @@unique([referralId, requesterId])
+  @@map("referral_requests")
+}
+
+// Gamification System
+model UserPoints {
+  id            String @id @default(cuid())
+  userId        String @unique
+  user          User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  totalPoints   Int    @default(0)
+  currentLevel  Int    @default(1)
+  
+  // Point categories
+  mentorshipPoints  Int @default(0)
+  referralPoints    Int @default(0)
+  engagementPoints  Int @default(0)
+  
+  updatedAt     DateTime @updatedAt
+
+  @@map("user_points")
+}
+
+model Achievement {
+  id          String @id @default(cuid())
+  name        String @unique
+  description String
+  icon        String
+  category    AchievementCategory
+  
+  // Requirements
+  pointsRequired    Int?
+  actionsRequired   Int?
+  
+  users       UserAchievement[]
+  
+  createdAt   DateTime @default(now())
+
+  @@map("achievements")
+}
+
+model UserAchievement {
+  id            String @id @default(cuid())
+  userId        String
+  achievementId String
+  
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  achievement   Achievement @relation(fields: [achievementId], references: [id], onDelete: Cascade)
+  
+  earnedAt      DateTime @default(now())
+  
+  @@unique([userId, achievementId])
+  @@map("user_achievements")
+}
+
+// Admin & Verification
+model VerificationRequest {
+  id          String              @id @default(cuid())
+  userId      String
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  status      VerificationStatus  @default(PENDING)
+  
+  // Verification documents/proof
+  documents   String?  // JSON string of document URLs
+  
+  // Admin review
+  reviewedBy  String?
+  reviewedAt  DateTime?
+  reviewNotes String?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("verification_requests")
+}
+
+// Enums
+enum UserRole {
+  STUDENT
+  ALUMNI
+  ADMIN
+}
+
+enum MentorshipStatus {
+  PENDING
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum SessionStatus {
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum ChatType {
+  DIRECT
+  GROUP
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  SYSTEM
+}
+
+enum JobType {
+  FULL_TIME
+  PART_TIME
+  INTERNSHIP
+  CONTRACT
+  FREELANCE
+}
+
+enum ReferralStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum AchievementCategory {
+  MENTORSHIP
+  REFERRALS
+  ENGAGEMENT
+  MILESTONE
+}
+
+enum VerificationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
